@@ -34,7 +34,7 @@ class AgentReq(BaseModel):
     shots: int = 4096
     bug: list[Gate] | None = None      # debug bench: the broken circuit
     seed: int = 1000
-    replay: dict | None = None         # Claude's earlier answer, to re-run Qiskit/Aer with new noise
+    replay: dict | None = None         # Gemini's earlier answer, to re-run Qiskit/Aer with new noise
 
 
 @app.get("/api/health")

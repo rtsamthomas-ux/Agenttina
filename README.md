@@ -6,17 +6,17 @@ It runs in two modes, and a badge above the agent console always says which one 
 
 | | **Live mode** (Python server running) | **Offline mode** (just open `index.html`) |
 |---|---|---|
-| Reads your prompt | **Claude** (Anthropic API, tool use), or rules if no key is set | rules (or the optional in-browser LLM reader) |
-| Writes / patches circuits | **Claude**, every attempt checked with **Qiskit `Statevector`** | fixed recipes |
+| Reads your prompt | **Gemini** (Gemini API, function calling), or rules if no key is set | rules (or the optional in-browser LLM reader) |
+| Writes / patches circuits | **Gemini**, every attempt checked with **Qiskit `Statevector`** | fixed recipes |
 | SWAP routing | **Qiskit transpiler** (BasicSwap + SabreSwap, every layout) | the page's own shortest-path router |
-| Rewrites searched | star, chain, tree **+ rewrites Claude proposes** (rejected if not equivalent) | star, chain, tree |
+| Rewrites searched | star, chain, tree **+ rewrites Gemini proposes** (rejected if not equivalent) | star, chain, tree |
 | Noisy shots | **Qiskit Aer** `AerSimulator` + `NoiseModel` (depolarizing + readout) | the page's own simulator with random Pauli errors |
 | Readout mitigation | flip rates **measured on Aer** with calibration circuits, then inverted | known flip rate, inverted |
 | ZNE | CNOT folding ×1, ×3, ×5 **on Aer**, linear fit to zero | same, in the page |
-| Mitigation choice | **Claude picks** (with a reason), code computes every number | rules |
+| Mitigation choice | **Gemini picks** (with a reason), code computes every number | rules |
 | QASM export | `qiskit.qasm2.dumps` | the page's own writer |
 
-**Claude proposes, code decides.** Claude never gets the last word: every circuit it writes is re-checked with Qiskit, every rewrite must reach state fidelity 1.000 before it enters the search, and the accept/reject rule in the verifier is plain code.
+**Gemini proposes, code decides.** Gemini never gets the last word: every circuit it writes is re-checked with Qiskit, every rewrite must reach state fidelity 1.000 before it enters the search, and the accept/reject rule in the verifier is plain code.
 
 ## Run it in the cloud (no install)
 
@@ -27,7 +27,7 @@ It runs in two modes, and a badge above the agent console always says which one 
 3. The lab opens in a new browser tab, served by the live Python backend. The badge above the agent console says **LIVE**.
    If it doesn't, open the **Ports** tab and click the globe icon next to port 8000. If port 8000 isn't listed, run `bash start.sh` in the terminal: it installs anything missing and starts the server (log: `/tmp/lab.log`).
 
-To let Claude drive the agent, add a Codespaces secret named `ANTHROPIC_API_KEY` (GitHub → Settings → Codespaces → Secrets) and give this repository access to it. Without a key the lab still runs real Qiskit + Aer, with prompts read by rules. The key is never stored in the repository.
+To let Gemini drive the agent, add a Codespaces secret named `GEMINI_API_KEY` (GitHub → Settings → Codespaces → Secrets) and give this repository access to it. Without a key the lab still runs real Qiskit + Aer, with prompts read by rules. The key is never stored in the repository.
 
 A `Dockerfile` is included to host a permanent public demo on Hugging Face Spaces (Docker SDK), Render or similar.
 
@@ -45,7 +45,7 @@ run_windows.bat
 ```
 ./run_mac_linux.sh
 ```
-Both create a virtual environment, install `requirements.txt` (Qiskit 2.6.3, Qiskit Aer 0.18.4, FastAPI, Uvicorn, Anthropic SDK) and start the server. Then open **http://localhost:8000** (the Windows script opens it for you).
+Both create a virtual environment, install `requirements.txt` (Qiskit 2.6.3, Qiskit Aer 0.18.4, FastAPI, Uvicorn, Google Gen AI SDK) and start the server. Then open **http://localhost:8000** (the Windows script opens it for you).
 
 Manual steps, if you prefer:
 ```
@@ -55,32 +55,35 @@ pip install -r requirements.txt
 uvicorn server.app:app --port 8000
 ```
 
-### Turning Claude on
-Without credentials the live mode still runs real Qiskit + Aer, and the badge says "rules (no API key on the server)". To let Claude drive the agent:
+### Turning Gemini on
+Without credentials the live mode still runs real Qiskit + Aer, and the badge says "rules (no API key on the server)". To let Gemini drive the agent:
 
-- set an API key in the same terminal before starting the server:
-  - Windows: `set ANTHROPIC_API_KEY=sk-ant-...`
-  - macOS / Linux: `export ANTHROPIC_API_KEY=sk-ant-...`
-- or sign in once with the Anthropic CLI, `ant auth login`, and start the server with `AGENT_LLM=1`. (If you run that from Claude Code and Claude Code warns that its own `/login` is expiring or has ended, run `/login` first.)
+Get a free key at [Google AI Studio](https://aistudio.google.com/apikey), then set it before starting the server:
+
+- **Codespaces:** add a Codespaces secret named `GEMINI_API_KEY` (see "Run it in the cloud" above), then rebuild or restart the codespace.
+- **Windows** (Command Prompt, same window, then start the server): `set GEMINI_API_KEY=your-key-here`
+- **macOS / Linux:** `export GEMINI_API_KEY=your-key-here`
+
+Never paste the key into a file in this repository.
 
 The key stays on the server (environment variable). It is never written into the page or sent to the browser.
 
-Optional settings: `LLM_MODEL` (default `claude-opus-5-5`), `LLM_EFFORT` (default `medium`; `low` is faster), `AGENT_LLM=0` to force rules, `CORS_ORIGINS`.
+Optional settings: `LLM_MODEL` (default `gemini-3.8-flash`), `LLM_EFFORT` (Gemini thinking level, default `medium`; `low` is faster), `AGENT_LLM=0` to force rules, `CORS_ORIGINS`.
 You can also open `index.html` straight from disk while the server runs: it finds `http://localhost:8000` by itself (or pass `?backend=http://host:port`).
 
 ## What the live agent does
-1. `set_task`: Claude turns your sentence into a typed task (state, qubits, chip, goal, debug). Out-of-scope requests (e.g. Grover) are politely refused.
-2. `test_circuit`: Claude writes gates; Qiskit `Statevector` returns the state fidelity and outcomes. Claude fixes its own mistakes until fidelity is 1.000. In debug mode it first inspects the broken circuit, then tests its patch.
-3. `route_on_chip`: Qiskit's transpiler routes Claude's circuit over every layout and both routers and reports CNOTs, depth and SWAPs.
+1. `set_task`: Gemini turns your sentence into a typed task (state, qubits, chip, goal, debug). Out-of-scope requests (e.g. Grover) are politely refused.
+2. `test_circuit`: Gemini writes gates; Qiskit `Statevector` returns the state fidelity and outcomes. Gemini fixes its own mistakes until fidelity is 1.000. In debug mode it first inspects the broken circuit, then tests its patch.
+3. `route_on_chip`: Qiskit's transpiler routes Gemini's circuit over every layout and both routers and reports CNOTs, depth and SWAPs.
 4. `submit_report`: final circuit, rewrite ideas (e.g. a nearest-neighbour chain or a "middle-out" fan-out), a mitigation choice with a reason, and short notes for learners.
-5. The server then runs the full pipeline on Qiskit + Aer and the page replays everything step by step: Claude's real tool calls first (each with what Qiskit answered), then the routed circuit with Qiskit's actual SWAPs, the noisy Aer runs, the verifier, calibrated readout correction + ZNE, and the QASM.
+5. The server then runs the full pipeline on Qiskit + Aer and the page replays everything step by step: Gemini's real tool calls first (each with what Qiskit answered), then the routed circuit with Qiskit's actual SWAPs, the noisy Aer runs, the verifier, calibrated readout correction + ZNE, and the QASM.
 
-Changing the noise settings re-runs Qiskit and Aer on Claude's earlier answer without a new model call.
+Changing the noise settings re-runs Qiskit and Aer on Gemini's earlier answer without a new model call.
 
 ## Files
 - `index.html`: the whole website (works alone, offline).
 - `server/app.py`: FastAPI app: `GET /` serves the page, `GET /api/health`, `POST /api/agent`.
-- `server/agent.py`: the Claude tool-use loop (Anthropic Python SDK, manual agentic loop, adaptive thinking, server-side refusal fallbacks) and the verification pipeline.
+- `server/agent.py`: the Gemini function-calling loop (Google Gen AI Python SDK `google-genai`, manual agentic loop, thinking level set by `LLM_EFFORT`) and the verification pipeline.
 - `server/qcore.py`: Qiskit / Aer code: coupling maps, routing, exhaustive search, noise model, readout calibration and mitigation, ZNE folding, QASM export.
 - `requirements.txt`, `run_windows.bat`, `run_mac_linux.sh`, `screenshots/`.
 
@@ -110,19 +113,19 @@ Changing the noise settings re-runs Qiskit and Aer on Claude's earlier answer wi
 - **Roomier layout**: full-width circuit, then loop/chip/results, then explanation + trace; controls grouped (Playback, Settings, Audio, Timeline); lab controls grouped into labelled sections with more spacing. No features were removed.
 
 ## v4 additions
-- **Live backend** as described above, with a LIVE / OFFLINE badge, a "use the live backend" switch, and a waiting screen (Claude, Qiskit and Aer nodes with packets orbiting, elapsed seconds, the planned order of work, and a "Cancel and run offline" button). If the server is missing, slow or fails, the page falls back to offline mode and the trace says why.
-- **Claude's steps in the console**: each real tool call becomes a step ("Claude calls test_circuit · try 2"), with Claude's own words quoted, the circuit it wrote drawn, and Qiskit's answer in the trace. Steps by Claude are tagged "· Claude" in the stage pill.
+- **Live backend** as described above, with a LIVE / OFFLINE badge, a "use the live backend" switch, and a waiting screen (Gemini, Qiskit and Aer nodes with packets orbiting, elapsed seconds, the planned order of work, and a "Cancel and run offline" button). If the server is missing, slow or fails, the page falls back to offline mode and the trace says why.
+- **Gemini's steps in the console**: each real tool call becomes a step ("Gemini calls test_circuit · try 2"), with Gemini's own words quoted, the circuit it wrote drawn, and Qiskit's answer in the trace. Steps by Gemini are tagged "· Gemini" in the stage pill.
 - **Follow the process**: pressing Run (or a "Show me" button, or an example prompt) scrolls straight to the running process. The "Now running" bar stays pinned at the top while the console plays, and each step brings the panel that is changing into view, so nothing happens off-screen. If you scroll yourself, it stops following for a few seconds. The SWAP lab, Workshop and Noise lab buttons also scroll to their result.
 - **Louder, re-themed sound**: about twice as loud, with a volume slider (Audio group under the console). New palette made for a quantum lab: crystalline FM bells for gates (H rises into superposition, X is a hard flip, CNOT sounds control then target, left to right in stereo), glass "photon detector" clicks for shots, crossing sine glides for SWAPs, a pentatonic chime for success, a low dissonant bell for errors, and a cryostat pulse-tube hum while the live backend works.
 
 ## Honest limits
 - Nothing runs on quantum hardware. Live mode uses Qiskit Aer, which is a simulator; offline mode uses the page's own simulator.
-- The Claude path was tested with a scripted stand-in for Claude (to exercise the full tool loop, the UI and the fallbacks) and with a fake key (which correctly falls back to rules). It has **not** been run against the real Claude API from here, because no key was available. With your key it should work as described; if anything fails, the page says so and runs on rules.
-- Claude usually needs 20–60 s per request (several tool calls). `LLM_EFFORT=low` makes it faster.
+- The Gemini path was tested with a scripted stand-in for Gemini (real `google-genai` response objects, to exercise the full tool loop and the fallbacks). It has **not** been run against the real Gemini API yet, because no key was available. If a call fails, the page says so and runs on rules.
+- Gemini usually needs 20–60 s per request (several tool calls). `LLM_EFFORT=low` makes it faster.
 - The Aer noise model has no idle or decoherence errors, so lower depth barely changes simulated success (the console says so when it matters).
 - Search is exhaustive up to 5 qubits. Qiskit's "lookahead" router is left out because it hung on some inputs in Qiskit 2.6.
 - Fixed seeds: the same settings reproduce the same numbers.
 
 Fonts: Tektur, Chakra Petch, Martian Mono (SIL Open Font License), embedded as base64.
 
-Screenshots 18–27 show live mode. Claude's answers in them come from the scripted stand-in mentioned above (no API key was available here); every Qiskit and Aer number in them is real.
+Screenshots 18–27 show live mode from an earlier version that used Gemini; the steps are the same with Gemini. The model's answers in them come from a scripted stand-in mentioned above (no API key was available here); every Qiskit and Aer number in them is real.

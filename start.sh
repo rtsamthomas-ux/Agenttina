@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")"
 LOG=/tmp/lab.log
 
-deps_ok() { python -c "import qiskit, qiskit_aer, fastapi, uvicorn, anthropic" >/dev/null 2>&1; }
+deps_ok() { python -c "import qiskit, qiskit_aer, fastapi, uvicorn; from google import genai" >/dev/null 2>&1; }
 
 # Only one install at a time (a second pip running alongside the first causes conflicts).
 exec 9>/tmp/lab-install.lock

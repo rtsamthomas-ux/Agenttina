@@ -3,7 +3,7 @@
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "hostRequirements": { "cpus": 2, "memory": "4gb" },
 
-  // Installs Qiskit, Qiskit Aer, FastAPI, Uvicorn and the Anthropic SDK once, when the codespace is built.
+  // Installs Qiskit, Qiskit Aer, FastAPI, Uvicorn and the Google Gen AI SDK once, when the codespace is built.
   "postCreateCommand": "bash start.sh --install-only",
 
   // Starts the live server in the background every time the codespace starts
@@ -15,12 +15,12 @@
     "8000": { "label": "Agentic Circuit Lab", "onAutoForward": "openBrowser" }
   },
 
-  // Optional: add this as a Codespaces secret to let Claude drive the agent.
+  // Optional: add this as a Codespaces secret to let Gemini drive the agent.
   // It becomes an environment variable inside the codespace and is never stored in the repo.
   "secrets": {
-    "ANTHROPIC_API_KEY": {
-      "description": "Optional. Anthropic API key so Claude drives the agent. Without it the lab still runs real Qiskit + Aer.",
-      "documentationUrl": "https://console.anthropic.com/settings/keys"
+    "GEMINI_API_KEY": {
+      "description": "Optional. Gemini API key (Google AI Studio) so Gemini drives the agent. Without it the lab still runs real Qiskit + Aer.",
+      "documentationUrl": "https://aistudio.google.com/apikey"
     }
   },
 

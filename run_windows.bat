@@ -1,6 +1,6 @@
 @echo off
-REM Agentic Circuit Lab - live backend (real Qiskit + Aer, optional Claude)
-REM Optional, to let Claude drive the agent:  set ANTHROPIC_API_KEY=sk-ant-...   (in this window, before running)
+REM Agentic Circuit Lab - live backend (real Qiskit + Aer, optional Gemini)
+REM Optional, to let Gemini drive the agent:  set GEMINI_API_KEY=your-key   (in this window, before running)
 cd /d "%~dp0"
 set "PY="
 python --version >nul 2>nul && set "PY=python"
@@ -19,7 +19,7 @@ if not exist .venv\Scripts\activate.bat (
   if errorlevel 1 ( echo Could not create .venv & pause & exit /b 1 )
 )
 call .venv\Scripts\activate.bat
-echo Installing Qiskit, Qiskit Aer, FastAPI and the Anthropic SDK. The first run takes a few minutes ...
+echo Installing Qiskit, Qiskit Aer, FastAPI and the Google Gen AI SDK. The first run takes a few minutes ...
 python -m pip install --upgrade pip >nul
 python -m pip install -r requirements.txt
 if errorlevel 1 ( echo Install failed, see the messages above. & pause & exit /b 1 )
