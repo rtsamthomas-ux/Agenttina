@@ -20,7 +20,7 @@ It runs in two modes, and a badge above the agent console always says which one 
 
 ## Run it in the cloud (no install)
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rtsamthomas-ux/agentic-circuit-lab?quickstart=1)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rtsamthomas-ux/Agenttina?quickstart=1)
 
 1. Click the badge above (you need a free GitHub account).
 2. Wait 2 to 4 minutes the first time while Qiskit, Qiskit Aer and FastAPI install.
