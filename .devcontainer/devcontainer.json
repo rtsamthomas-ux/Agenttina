@@ -4,11 +4,11 @@
   "hostRequirements": { "cpus": 2, "memory": "4gb" },
 
   // Installs Qiskit, Qiskit Aer, FastAPI, Uvicorn and the Anthropic SDK once, when the codespace is built.
-  "postCreateCommand": "pip install --no-cache-dir -r requirements.txt",
+  "postCreateCommand": "bash start.sh --install-only",
 
-  // Starts the live server in the background every time the codespace starts,
-  // even before the editor finishes loading. Log: /tmp/lab.log
-  "postStartCommand": "nohup python -m uvicorn server.app:app --host 0.0.0.0 --port 8000 > /tmp/lab.log 2>&1 &",
+  // Starts the live server in the background every time the codespace starts
+  // (installs first if anything is missing). Log: /tmp/lab.log
+  "postStartCommand": "bash start.sh",
 
   "forwardPorts": [8000],
   "portsAttributes": {

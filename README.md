@@ -25,6 +25,7 @@ It runs in two modes, and a badge above the agent console always says which one 
 1. Click the badge above (you need a free GitHub account).
 2. Wait 2 to 4 minutes the first time while Qiskit, Qiskit Aer and FastAPI install.
 3. The lab opens in a new browser tab, served by the live Python backend. The badge above the agent console says **LIVE**.
+   If it doesn't, open the **Ports** tab and click the globe icon next to port 8000. If port 8000 isn't listed, run `bash start.sh` in the terminal: it installs anything missing and starts the server (log: `/tmp/lab.log`).
 
 To let Claude drive the agent, add a Codespaces secret named `ANTHROPIC_API_KEY` (GitHub → Settings → Codespaces → Secrets) and give this repository access to it. Without a key the lab still runs real Qiskit + Aer, with prompts read by rules. The key is never stored in the repository.
 
