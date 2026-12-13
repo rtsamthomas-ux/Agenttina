@@ -1,0 +1,6 @@
+qiskit==2.6.3
+qiskit-aer==0.18.4
+fastapi==0.168.0
+uvicorn==0.56.0
+anthropic==2.20.0
+numpy>=2

@@ -1,0 +1,127 @@
+# Agentic Circuit Lab (v4) · Track 08: Agentic AI in Quantum Computing
+
+An animated, interactive lab where an AI agent plans, generates, simulates, analyzes and refines quantum circuits: SWAP routing for a chip's coupling map, CNOT reduction, debugging and error mitigation.
+
+It runs in two modes, and a badge above the agent console always says which one is on:
+
+| | **Live mode** (Python server running) | **Offline mode** (just open `index.html`) |
+|---|---|---|
+| Reads your prompt | **Claude** (Anthropic API, tool use), or rules if no key is set | rules (or the optional in-browser LLM reader) |
+| Writes / patches circuits | **Claude**, every attempt checked with **Qiskit `Statevector`** | fixed recipes |
+| SWAP routing | **Qiskit transpiler** (BasicSwap + SabreSwap, every layout) | the page's own shortest-path router |
+| Rewrites searched | star, chain, tree **+ rewrites Claude proposes** (rejected if not equivalent) | star, chain, tree |
+| Noisy shots | **Qiskit Aer** `AerSimulator` + `NoiseModel` (depolarizing + readout) | the page's own simulator with random Pauli errors |
+| Readout mitigation | flip rates **measured on Aer** with calibration circuits, then inverted | known flip rate, inverted |
+| ZNE | CNOT folding ×1, ×3, ×5 **on Aer**, linear fit to zero | same, in the page |
+| Mitigation choice | **Claude picks** (with a reason), code computes every number | rules |
+| QASM export | `qiskit.qasm2.dumps` | the page's own writer |
+
+**Claude proposes, code decides.** Claude never gets the last word: every circuit it writes is re-checked with Qiskit, every rewrite must reach state fidelity 1.000 before it enters the search, and the accept/reject rule in the verifier is plain code.
+
+## Run it in the cloud (no install)
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/rtsamthomas-ux/agentic-circuit-lab?quickstart=1)
+
+1. Click the badge above (you need a free GitHub account).
+2. Wait 2 to 4 minutes the first time while Qiskit, Qiskit Aer and FastAPI install.
+3. The lab opens in a new browser tab, served by the live Python backend. The badge above the agent console says **LIVE**.
+
+To let Claude drive the agent, add a Codespaces secret named `ANTHROPIC_API_KEY` (GitHub → Settings → Codespaces → Secrets) and give this repository access to it. Without a key the lab still runs real Qiskit + Aer, with prompts read by rules. The key is never stored in the repository.
+
+A `Dockerfile` is included to host a permanent public demo on Hugging Face Spaces (Docker SDK), Render or similar.
+
+## Run it (live mode)
+
+You need Python 3.11 or newer (Qiskit Aer has no wheels for 3.10).
+
+New laptop? Read `START-HERE.txt` first (install Python with "Add python.exe to PATH" ticked, unzip, double-click `run_windows.bat`).
+
+**Windows** (double-click or run in a terminal inside this folder):
+```
+run_windows.bat
+```
+**macOS / Linux:**
+```
+./run_mac_linux.sh
+```
+Both create a virtual environment, install `requirements.txt` (Qiskit 2.6.3, Qiskit Aer 0.18.4, FastAPI, Uvicorn, Anthropic SDK) and start the server. Then open **http://localhost:8000** (the Windows script opens it for you).
+
+Manual steps, if you prefer:
+```
+python -m venv .venv
+.venv\Scripts\activate          (Windows)   or   source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn server.app:app --port 8000
+```
+
+### Turning Claude on
+Without credentials the live mode still runs real Qiskit + Aer, and the badge says "rules (no API key on the server)". To let Claude drive the agent:
+
+- set an API key in the same terminal before starting the server:
+  - Windows: `set ANTHROPIC_API_KEY=sk-ant-...`
+  - macOS / Linux: `export ANTHROPIC_API_KEY=sk-ant-...`
+- or sign in once with the Anthropic CLI, `ant auth login`, and start the server with `AGENT_LLM=1`. (If you run that from Claude Code and Claude Code warns that its own `/login` is expiring or has ended, run `/login` first.)
+
+The key stays on the server (environment variable). It is never written into the page or sent to the browser.
+
+Optional settings: `LLM_MODEL` (default `claude-opus-5-5`), `LLM_EFFORT` (default `medium`; `low` is faster), `AGENT_LLM=0` to force rules, `CORS_ORIGINS`.
+You can also open `index.html` straight from disk while the server runs: it finds `http://localhost:8000` by itself (or pass `?backend=http://host:port`).
+
+## What the live agent does
+1. `set_task`: Claude turns your sentence into a typed task (state, qubits, chip, goal, debug). Out-of-scope requests (e.g. Grover) are politely refused.
+2. `test_circuit`: Claude writes gates; Qiskit `Statevector` returns the state fidelity and outcomes. Claude fixes its own mistakes until fidelity is 1.000. In debug mode it first inspects the broken circuit, then tests its patch.
+3. `route_on_chip`: Qiskit's transpiler routes Claude's circuit over every layout and both routers and reports CNOTs, depth and SWAPs.
+4. `submit_report`: final circuit, rewrite ideas (e.g. a nearest-neighbour chain or a "middle-out" fan-out), a mitigation choice with a reason, and short notes for learners.
+5. The server then runs the full pipeline on Qiskit + Aer and the page replays everything step by step: Claude's real tool calls first (each with what Qiskit answered), then the routed circuit with Qiskit's actual SWAPs, the noisy Aer runs, the verifier, calibrated readout correction + ZNE, and the QASM.
+
+Changing the noise settings re-runs Qiskit and Aer on Claude's earlier answer without a new model call.
+
+## Files
+- `index.html`: the whole website (works alone, offline).
+- `server/app.py`: FastAPI app: `GET /` serves the page, `GET /api/health`, `POST /api/agent`.
+- `server/agent.py`: the Claude tool-use loop (Anthropic Python SDK, manual agentic loop, adaptive thinking, server-side refusal fallbacks) and the verification pipeline.
+- `server/qcore.py`: Qiskit / Aer code: coupling maps, routing, exhaustive search, noise model, readout calibration and mitigation, ZNE folding, QASM export.
+- `requirements.txt`, `run_windows.bat`, `run_mac_linux.sh`, `screenshots/`.
+
+## What's inside the page
+- **Animated intro**: a qubit on a Bloch sphere goes into superposition, splits into an entangled 3-qubit register, then the title "collapses" on measurement. Skippable (button, Esc or Enter); replay from the hero.
+- **Agent console**: type a request in plain English. A live loop ring (Plan → Generate → Simulate → Analyze → Refine) tracks the agent while it:
+  1. parses the prompt (the words it understood light up and become a JSON plan),
+  2. writes the circuit gate by gate, with the statevector after each gate,
+  3. simulates it ideally, places qubits on the chip, and flags CNOTs with no wire,
+  4. inserts SWAPs one at a time (qubit tokens slide across the coupling map), then unfolds each SWAP into 3 CNOTs,
+  5. simulates with noise and splits the error budget by source,
+  6. searches every layout × three circuit shapes (star, chain, tree) and applies the best (CNOTs drop),
+  7. verifies the gain in standard errors, picks error mitigation (readout correction and/or zero-noise extrapolation),
+  8. exports OpenQASM 2.0 plus a JSON receipt of every run, seed and decision.
+  Play, pause, step, step back, scrub and change speed or noise. Works for 2–5 qubits on line, ring and all-to-all chips, with a CNOT or depth objective.
+- **Debug mode**: the agent gets a broken GHZ circuit (3 different bugs rotate), sees the wrong histogram, checks each qubit, traces the state gate by gate, tries every single-gate edit and patches the best, then routes it for hardware.
+- **Learn**: drag-to-rotate Bloch sphere (H, X, Z, S, T, measure), entanglement step-through, prediction questions.
+- **SWAP lab**: route a CNOT by hand on line, ring, grid and heavy-hex chips, then race the agent.
+- **Workshop**: build any circuit (H, X, Z, S, T, CNOT, SWAP), see amplitudes, fit it to a chip with a layout search.
+- **Noise lab**: success vs CNOT count, simulated points against the (1−p)^k estimate.
+
+## v3.2 additions
+- **Sound**: every effect is synthesized in the browser with Web Audio (no audio files): intro drone, superposition shimmer and measurement impact; gate blips (different for H, X, CNOT), SWAP whoosh, shot "rain" while sampling, error buzz, verifier stamp and chords, typing ticks in the trace. Toggle with the Sound button (remembered). The intro now starts with an "Initialise the lab" button, because browsers only allow sound after a click.
+- **Process tracker**: a "Now running" bar shows the stage, the step number and the agent's sub-tasks (for example: breadth-first search for a path → choose next wire → update layout table), each ticking with a progress bar before the result appears.
+- **Spotlight**: panels that are about to change glow and show "working…", the rest dim; a light packet flies from the loop ring to each updated panel; a countdown bar shows when autoplay moves on.
+- **Behind-the-scenes animations**: a scan line sweeps the circuit while CNOTs are checked, the path search pulses node by node on the chip, shots stream into the histogram with a live counter, the candidate counter ticks to the total before the winner lights up, and the verifier stamp lands with sound.
+- **Roomier layout**: full-width circuit, then loop/chip/results, then explanation + trace; controls grouped (Playback, Settings, Audio, Timeline); lab controls grouped into labelled sections with more spacing. No features were removed.
+
+## v4 additions
+- **Live backend** as described above, with a LIVE / OFFLINE badge, a "use the live backend" switch, and a waiting screen (Claude, Qiskit and Aer nodes with packets orbiting, elapsed seconds, the planned order of work, and a "Cancel and run offline" button). If the server is missing, slow or fails, the page falls back to offline mode and the trace says why.
+- **Claude's steps in the console**: each real tool call becomes a step ("Claude calls test_circuit · try 2"), with Claude's own words quoted, the circuit it wrote drawn, and Qiskit's answer in the trace. Steps by Claude are tagged "· Claude" in the stage pill.
+- **Follow the process**: pressing Run (or a "Show me" button, or an example prompt) scrolls straight to the running process. The "Now running" bar stays pinned at the top while the console plays, and each step brings the panel that is changing into view, so nothing happens off-screen. If you scroll yourself, it stops following for a few seconds. The SWAP lab, Workshop and Noise lab buttons also scroll to their result.
+- **Louder, re-themed sound**: about twice as loud, with a volume slider (Audio group under the console). New palette made for a quantum lab: crystalline FM bells for gates (H rises into superposition, X is a hard flip, CNOT sounds control then target, left to right in stereo), glass "photon detector" clicks for shots, crossing sine glides for SWAPs, a pentatonic chime for success, a low dissonant bell for errors, and a cryostat pulse-tube hum while the live backend works.
+
+## Honest limits
+- Nothing runs on quantum hardware. Live mode uses Qiskit Aer, which is a simulator; offline mode uses the page's own simulator.
+- The Claude path was tested with a scripted stand-in for Claude (to exercise the full tool loop, the UI and the fallbacks) and with a fake key (which correctly falls back to rules). It has **not** been run against the real Claude API from here, because no key was available. With your key it should work as described; if anything fails, the page says so and runs on rules.
+- Claude usually needs 20–60 s per request (several tool calls). `LLM_EFFORT=low` makes it faster.
+- The Aer noise model has no idle or decoherence errors, so lower depth barely changes simulated success (the console says so when it matters).
+- Search is exhaustive up to 5 qubits. Qiskit's "lookahead" router is left out because it hung on some inputs in Qiskit 2.6.
+- Fixed seeds: the same settings reproduce the same numbers.
+
+Fonts: Tektur, Chakra Petch, Martian Mono (SIL Open Font License), embedded as base64.
+
+Screenshots 18–27 show live mode. Claude's answers in them come from the scripted stand-in mentioned above (no API key was available here); every Qiskit and Aer number in them is real.
