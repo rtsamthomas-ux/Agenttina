@@ -8,7 +8,7 @@
 
   // Starts the live server in the background every time the codespace starts,
   // even before the editor finishes loading. Log: /tmp/lab.log
-  "postStartCommand": "nohup uvicorn server.app:app --host 0.0.0.0 --port 8000 > /tmp/lab.log 2>&1 &",
+  "postStartCommand": "nohup python -m uvicorn server.app:app --host 0.0.0.0 --port 8000 > /tmp/lab.log 2>&1 &",
 
   "forwardPorts": [8000],
   "portsAttributes": {
