@@ -1,6 +1,34 @@
-# Agentic Circuit Lab (v4) · Track 08: Agentic AI in Quantum Computing
+# Agentic Circuit Lab (v5, 3D) · Track 08: Agentic AI in Quantum Computing
 
-An animated, interactive lab where an AI agent plans, generates, simulates, analyzes and refines quantum circuits: SWAP routing for a chip's coupling map, CNOT reduction, debugging and error mitigation.
+An interactive **3D** lab where an AI agent plans, generates, simulates, analyzes and refines quantum circuits: SWAP routing for a chip's coupling map, CNOT reduction, debugging, error mitigation, and a **real-life problem** (sharing frequency bands between 5G towers) solved with QAOA through the same agent loop.
+
+![3D agent console: SWAP inserted on a 3D chip](screenshots/07-agent-swap-insertion.jpg)
+
+## What's new in v5
+- **Everything is 3D (three.js).** The circuit is a 3D gate lattice; the hardware coupling map is a 3D chip whose qubit tokens physically hop past each other during each SWAP; the agent loop (Plan → Generate → Simulate → Analyze → Refine) is an orbit; results are 3D bar skylines whose colour is the phase of each amplitude; every qubit has its own Bloch sphere (the arrow shrinks when the qubit becomes entangled); mitigation, the noise lab and the QAOA angle landscape are 3D surfaces and charts; the intro and hero are 3D scenes. Every view can be dragged to rotate (double-click resets).
+- **"In the 3D view" notes.** Every step of the agent console says, in plain words, what to watch in the 3D scenes.
+- **Real-life mission: 5G towers without interference.** Five cell towers must share two frequency bands; towers that overlap interfere when they share a band. This is weighted **Max-Cut** (NP-hard). The agent solves it with **QAOA** through the full Track 08 loop (details below).
+- **Qiskit cross-check for the mission** (`POST /api/maxcut`): Qiskit Statevector, Qiskit's transpiler and Qiskit Aer re-run the agent's circuit; their numbers appear as an extra step.
+- One shared WebGL renderer draws every scene (only visible scenes render, and resolution drops automatically if frames get slow), so it stays smooth on an ordinary laptop. Without WebGL the page falls back to the v4 2D drawings.
+
+## Real-life mission: 5G tower bands (weighted Max-Cut with QAOA)
+Prompt: *"Assign 5 cell towers to 2 frequency bands with the least interference (Max-Cut with QAOA) on a linear chip"* (or press **📡 Real-life: 5G tower bands** in the console, or **Let the agent solve it** in the mission section).
+
+| Loop stage | What the agent does | What you see in 3D |
+|---|---|---|
+| Plan | Reads the prompt, turns each tower into a qubit (0 = band A, 1 = band B), shows why brute force explodes (2ⁿ plans) | 3D city map with towers and weighted interference links; 2ⁿ skyline |
+| Generate | Builds QAOA (depth 1): H on every qubit, one CX·RZ(−γw)·CX block per link, RX(2β) mixers | Gate blocks drop onto the wires; bar colours (phases) change, then heights change |
+| Simulate | Samples 4096 shots | Shots rain into the 32-plan histogram; best plans are green |
+| Analyze | Hybrid loop: scans 651 (γ, β) pairs and climbs to the best angles (P(best plan) 0.17 → 0.40, random guessing is 0.06) | Angle landscape surface with the optimizer's path and a beacon on the peak |
+| Refine | Places qubits on a 5-qubit line chip, finds 4 links with no wire, inserts SWAPs (naive: 9 SWAPs, 43 CNOTs), then searches 120 layouts × 41 orders of the commuting ZZ blocks: **43 → 28 CNOTs**, P(best plan) under noise 0.21 → 0.27 | Red arcs over missing wires, tokens hopping, SWAPs unfolding into CNOT boxes, candidate skyline |
+| Verify | Lists all 32 plans classically and confirms the agent's answer is optimal (removes 15 of 17 interference); Qiskit + Aer cross-check in live mode | Towers recoloured by band, green links no longer interfere |
+
+The section also has a hands-on 3D map (click a tower to switch its band and try to beat the agent), **γ/β sliders** to tune QAOA by hand, and the "brute-force answer" button.
+
+**Honest scope.** At 5 towers a laptop solves this instantly, and today's quantum computers do not beat the best classical methods on Max-Cut. That is exactly why the lab can verify the quantum answer. What it demonstrates is the full workflow (problem → circuit → hybrid tuning → hardware routing → CNOT reduction → verification) that has to work before larger networks can be tried on future hardware. Measured in this repo: the page's simulator and Qiskit Statevector agree on P(best plan) (0.399 vs 0.399), Qiskit's own transpiler also needs 28 CNOTs for that layout, and Aer's noisy P(best plan) is 0.272 against the page's 0.267.
+
+## Original v4 overview
+The lab answers natural-language prompts such as *"Create a 3-qubit GHZ state optimized for linear hardware connectivity"*.
 
 It runs in two modes, and a badge above the agent console always says which one is on:
 
@@ -81,8 +109,10 @@ You can also open `index.html` straight from disk while the server runs: it find
 Changing the noise settings re-runs Qiskit and Aer on Gemini's earlier answer without a new model call.
 
 ## Files
-- `index.html`: the whole website (works alone, offline).
-- `server/app.py`: FastAPI app: `GET /` serves the page, `GET /api/health`, `POST /api/agent`.
+- `index.html`: the whole website (works alone, offline). three.js and the 3D layer are inlined into it by the build step below.
+- `src/lab3d.js`: the 3D layer (all three.js scenes), exposed to the page as `window.Q3`.
+- `tools/build.mjs`, `package.json`: `npm install && npm run build` bundles `src/lab3d.js` with three.js (esbuild) and inlines it into `index.html`. Only needed if you edit `src/lab3d.js`.
+- `server/app.py`: FastAPI app: `GET /` serves the page, `GET /api/health`, `POST /api/agent`, `POST /api/maxcut` (mission cross-check).
 - `server/agent.py`: the Gemini function-calling loop (Google Gen AI Python SDK `google-genai`, manual agentic loop, thinking level set by `LLM_EFFORT`) and the verification pipeline.
 - `server/qcore.py`: Qiskit / Aer code: coupling maps, routing, exhaustive search, noise model, readout calibration and mitigation, ZNE folding, QASM export.
 - `requirements.txt`, `run_windows.bat`, `run_mac_linux.sh`, `screenshots/`.
@@ -128,4 +158,5 @@ Changing the noise settings re-runs Qiskit and Aer on Gemini's earlier answer wi
 
 Fonts: Tektur, Chakra Petch, Martian Mono (SIL Open Font License), embedded as base64.
 
-Screenshots 18–27 show live mode from an earlier version that used Gemini; the steps are the same with Gemini. The model's answers in them come from a scripted stand-in mentioned above (no API key was available here); every Qiskit and Aer number in them is real.
+## Screenshots
+All in `screenshots/` (taken from this build, live mode without a Gemini key): `01`–`03` intro and hero, `04`–`05` the mission section, `06`–`10` the GHZ agent run (entangling gate, SWAP insertion, SWAP unfolded, refined circuit with fewer CNOTs, mitigation), `11`–`16` the mission run (phase layer, angle landscape, missing wires, layout search, verified answer, Qiskit cross-check), `17`–`21` the Bloch sphere, entanglement lab, SWAP lab, workshop and noise surface.
