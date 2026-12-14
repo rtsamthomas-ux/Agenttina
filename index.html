@@ -6218,7 +6218,7 @@ function countUp(el,ms){const ns=[...el.querySelectorAll("b[data-n]")],d=Math.mi
 // pacing: each step stays as long as it needs to be read, plus a beat when real work happened
 schedule=function(){clearTimeout(P.timer);const s=P.ep.steps[P.i];if(P.i>=P.ep.steps.length-1){setPlay(false);return}
   const words=(s.text+" "+s.why).replace(/<[^>]+>/g,"").split(/\s+/).length,w=s.work||{},heavy=(w.sv||0)+(w.routes||0)>20?900:(w.sv||w.routes)?450:0;
-  const d=(1100+words*85+heavy)/P.speed;
+  const d=(700+words*50+heavy)/P.speed;
   const bar=$("#cdown i");bar.style.transition="none";bar.style.width="0";requestAnimationFrame(()=>{bar.style.transition=`width ${d}ms linear`;bar.style.width="100%"});
   P.timer=setTimeout(()=>showStep(P.i+1),d)};
 // Qiskit calls through the live backend
