@@ -35,6 +35,7 @@ class AgentReq(BaseModel):
     bug: list[Gate] | None = None      # debug bench: the broken circuit
     seed: int = 1000
     replay: dict | None = None         # Gemini's earlier answer, to re-run Qiskit/Aer with new noise
+    llm: bool = True                   # false: Qiskit + Aer only, no Gemini call
 
 
 @app.get("/api/health")
@@ -48,7 +49,7 @@ def health():
 async def run_agent(req: AgentReq):
     try:
         bug = [g.model_dump() for g in req.bug] if req.bug else None
-        return await run_in_threadpool(agent.solve, req.prompt, req.rules, req.noise, req.shots, bug, req.seed, req.replay)
+        return await run_in_threadpool(agent.solve, req.prompt, req.rules, req.noise, req.shots, bug, req.seed, req.replay, req.llm)
     except ValueError as e:
         raise HTTPException(400, str(e))
 

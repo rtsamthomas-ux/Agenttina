@@ -9,6 +9,7 @@
  * Built into index.html by tools/build.mjs (esbuild → IIFE → window.Q3).
  */
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /* ------------------------------------------------------------------ helpers */
 const C = { psi: '#5ef2ff', ent: '#ff4fd8', vio: '#9d7bff', amp: '#ffc94d', ok: '#7dffb0', err: '#ff5470', ink: '#eeeaff', mut: '#a39fc4', dim: '#6c6890' };
@@ -41,6 +42,13 @@ function gl() {
   GLR.outputColorSpace = THREE.SRGBColorSpace;
   GLR.setSize(64, 64, false);
   return GLR;
+}
+let ENV = null;
+/* one studio environment map shared by every scene, so metal and glass parts get real reflections */
+function envMap() {
+  if (ENV !== null) return ENV;
+  try { const pm = new THREE.PMREMGenerator(gl()); ENV = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose(); } catch (e) { ENV = false; }
+  return ENV;
 }
 function supported() {
   if (GL_OK != null) return GL_OK;
@@ -172,6 +180,7 @@ class View {
     this.drag = { yaw: 0, pitch: 0 }; this.sway = o.sway ?? .05; this.maxDpr = o.dpr || 1.5;
     this.anims = []; this.t = 0; this.onScreen = false; this.needResize = true; this.picks = []; this.hover = null;
     this.dprScale = 1;
+    const env = envMap(); if (env) { this.scene.environment = env; this.scene.environmentIntensity = o.env ?? .45; }
     this.scene.add(new THREE.HemisphereLight('#bfb6ff', '#140f2a', 1.2));
     const d = new THREE.DirectionalLight('#ffffff', 1.4); d.position.set(4, 8, 6); this.scene.add(d);
     const p = new THREE.PointLight(o.rim || C.ent, 18, 30, 1.6); p.position.set(-6, 4, -4); this.scene.add(p);
@@ -323,9 +332,11 @@ function gate3(g, expand, bad) {
   if (g.t !== 'cx' && g.t !== 'sw') {
     const color = bad ? C.err : gateColor(g.t), L = g.t.toUpperCase();
     const face = new THREE.MeshBasicMaterial({ map: letterTex(L, color, bad), transparent: true });
-    const side = emissive(color, .22, { opacity: 1 }); side.transparent = true;
+    const side = new THREE.MeshPhysicalMaterial({ color: col(color).multiplyScalar(.25), emissive: col(color), emissiveIntensity: .28, metalness: .2, roughness: .12, clearcoat: 1, clearcoatRoughness: .08, transparent: true, opacity: 1 });
     const box = new THREE.Mesh(G3('gbox', () => new THREE.BoxGeometry(.62, .62, .62)), [side, side, face, side, face, side]);
     box.position.set(0, .0, g.q[0] * WS); grp.add(box);
+    const sock = new THREE.Mesh(G3('gsock', () => new THREE.BoxGeometry(.78, .08, .78)), new THREE.MeshStandardMaterial({ color: '#8a86b8', metalness: .95, roughness: .25, transparent: true }));
+    sock.position.set(0, -.36, g.q[0] * WS); grp.add(sock);
     const e = new THREE.LineSegments(G3('gedge', () => new THREE.EdgesGeometry(new THREE.BoxGeometry(.62, .62, .62))), new THREE.LineBasicMaterial({ color: col(color), transparent: true }));
     e.position.copy(box.position); grp.add(e);
     const h = glow(color, 1.3, .22); h.position.copy(box.position); grp.add(h);
@@ -375,8 +386,8 @@ class Circuit extends View {
     for (let q = 0; q < n; q++) {
       let color = QC[q], txt = 'q' + q;
       if (mode == 'physical' && l2p) { const l = l2p.indexOf(q); color = l >= 0 ? QC[l] : C.mut; txt = 'c' + q + (l >= 0 ? ' · q' + l : ''); }
-      const m = emissive(color, mode == 'physical' ? .35 : .7, { opacity: .85 });
-      const w = new THREE.Mesh(G3('wire', () => new THREE.CylinderGeometry(.028, .028, 1, 10)), m);
+      const m = emissive(color, mode == 'physical' ? .45 : .8, { opacity: .9, metal: .7, rough: .2 });
+      const w = new THREE.Mesh(G3('wire', () => new THREE.CylinderGeometry(.034, .034, 1, 12)), m);
       w.rotation.z = Math.PI / 2; w.userData.q = q; w.position.z = q * WS; this.wires.add(w);
       const lb = label(txt, { color, h: .3, size: 44, weight: 700 }); lb.position.set(-1.0, .02, q * WS); lb.center.set(1, .5); this.wires.add(lb);
       const k = label('|0⟩', { color: C.dim, h: .22, size: 36 }); k.position.set(-.5, .02, q * WS); k.center.set(.5, .5); k.scale.multiplyScalar(.8); this.wires.add(k);
@@ -386,10 +397,16 @@ class Circuit extends View {
       }
     }
     if (this.floor) { this.root.remove(this.floor); disposeTree(this.floor); }
-    this.floor = floorGrid(60, n * WS + 3, '#231e48', .5); this.floor.position.set(20, -.42, (n - 1) * WS / 2); this.root.add(this.floor);
+    this.floor = new THREE.Group();
+    const gr = floorGrid(60, n * WS + 3, '#231e48', .5); gr.position.set(20, -.42, (n - 1) * WS / 2); this.floor.add(gr);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1, .08, n * WS + .9), new THREE.MeshPhysicalMaterial({ color: '#1d1a3c', metalness: .6, roughness: .3, clearcoat: .8, clearcoatRoughness: .2, emissive: col('#0e0b26'), emissiveIntensity: .6 }));
+    plate.position.set(0, -.44, (n - 1) * WS / 2); plate.userData.plate = true; this.floor.add(plate);
+    const pe = new THREE.LineSegments(new THREE.EdgesGeometry(plate.geometry), new THREE.LineBasicMaterial({ color: '#8f86ff', transparent: true, opacity: .35 })); pe.position.copy(plate.position); pe.userData.plate = true; this.floor.add(pe);
+    this.root.add(this.floor);
     this.wireLen(len);
   }
   wireLen(len) {
+    if (this.floor) this.floor.children.forEach(c => { if (c.userData.plate) { c.scale.x = len + 2.4; c.position.x = len / 2 - .9; } });
     this.wires.children.forEach(w => { if (w.geometry && w.geometry.type == 'CylinderGeometry') { w.scale.y = len + 1.2; w.position.x = len / 2 - .6; } if (w.userData.slot != null) { w.scale.x = len + 1.4; w.position.x = len / 2 - .3; } });
   }
   /** same arguments as the old SVG drawCircuit(): gates, n, {mode,l2p,expand,hl,bad,stagger,onGate,slots,dim} */
