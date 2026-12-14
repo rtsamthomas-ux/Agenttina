@@ -470,6 +470,18 @@ class Circuit extends View {
  * and the logical qubits q0, q1, … are coloured tokens that physically hop between pads during SWAPs.
  */
 const EDGE_COL = { ok: C.ok, act: C.amp, sw: C.ent, path: C.amp, hover: '#ffffff' };
+/* a flat meander (like a superconducting resonator / coupler) from a to b, as a tube lying on the chip */
+function meander(a, b, amp = .16, turns = 5, r = .028, mat, lead = .2) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length(), u = d.clone().normalize(), n = new THREE.Vector3(-u.z, 0, u.x), pts = [a.clone()];
+  const s0 = Math.min(lead, L * .25), s1 = L - s0, seg = (s1 - s0) / turns;
+  pts.push(a.clone().addScaledVector(u, s0));
+  for (let k = 0; k < turns; k++) { const t0 = s0 + k * seg, sg = k % 2 ? -1 : 1;
+    pts.push(a.clone().addScaledVector(u, t0).addScaledVector(n, amp * sg)); pts.push(a.clone().addScaledVector(u, t0 + seg).addScaledVector(n, amp * sg)); }
+  pts.push(a.clone().addScaledVector(u, s1)); pts.push(b.clone());
+  const path = new THREE.CurvePath(); for (let i = 0; i + 1 < pts.length; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
+  return new THREE.Mesh(new THREE.TubeGeometry(path, pts.length * 6, r, 6, false), mat);
+}
+function crossGeo() { const g1 = new THREE.BoxGeometry(1.0, .07, .2), g2 = new THREE.BoxGeometry(.2, .07, 1.0); return [g1, g2]; }
 class Chip extends View {
   constructor(el, o = {}) {
     super(el, { pitch: .95, dist: 9, sway: .04, fogNear: 16, fogFar: 44, rim: C.vio, ...o });
@@ -491,12 +503,32 @@ class Chip extends View {
   build(T) {
     disposeTree(this.board); this.board.clear(); this.edgeM.clear();
     for (const [, t] of this.tok) { this.root.remove(t); disposeTree(t); } this.tok.clear();
-    this.layout(T); const { x0, x1, z0, z1 } = this.bb, w = x1 - x0 + 2.2, d = z1 - z0 + 2.2, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    this.layout(T); const { x0, x1, z0, z1 } = this.bb, w = x1 - x0 + 2.2, d = z1 - z0 + 3.4, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2 + .6;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(w, .3, d), new THREE.MeshStandardMaterial({ color: '#141033', roughness: .55, metalness: .6, emissive: col('#0d0a24'), emissiveIntensity: .6 }));
     slab.position.set(cx, -.2, cz); this.board.add(slab);
     const rim = new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry), new THREE.LineBasicMaterial({ color: col(C.vio), transparent: true, opacity: .55 }));
     rim.position.copy(slab.position); this.board.add(rim);
-    const grid = floorGrid(w - .3, d - .3, '#3a3270', .35); grid.position.set(cx, -.045, cz); grid.material.opacity = .28; this.board.add(grid);
+    // the silicon die: a lighter plate with a dotted ground plane, sitting in the package
+    const dw = w - .5, dd = d - .5;
+    const die = new THREE.Mesh(new THREE.BoxGeometry(dw, .06, dd), new THREE.MeshStandardMaterial({ color: '#3b3f6e', roughness: .35, metalness: .55, emissive: col('#1a1c3e'), emissiveIntensity: .7 }));
+    die.position.set(cx, -.06, cz); this.board.add(die);
+    { const pts = [], st = .16; for (let x = -dw / 2 + .12; x < dw / 2 - .1; x += st) for (let z = -dd / 2 + .12; z < dd / 2 - .1; z += st) pts.push(cx + x, -.025, cz + z);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      this.board.add(new THREE.Points(g, new THREE.PointsMaterial({ color: '#7b78b8', size: .028, transparent: true, opacity: .55 }))); }
+    const dieRim = new THREE.LineSegments(new THREE.EdgesGeometry(die.geometry), new THREE.LineBasicMaterial({ color: '#a8a3ff', transparent: true, opacity: .35 })); dieRim.position.copy(die.position); this.board.add(dieRim);
+    // gold bond pads on the die edge, wire-bonded to the package pins
+    const gold = new THREE.MeshStandardMaterial({ color: '#e7b65c', metalness: .95, roughness: .28, emissive: col('#5a3d10'), emissiveIntensity: .5 });
+    const wireM = new THREE.MeshStandardMaterial({ color: '#d8d4ee', metalness: .9, roughness: .3 });
+    const nb = Math.max(3, Math.round(dw / .55));
+    for (let i = 0; i < nb; i++) for (const sd of [-1, 1]) {
+      const x = cx - dw / 2 + (i + .5) * dw / nb, zp = cz + sd * (dd / 2 - .14), zq = cz + sd * (d / 2 + .05);
+      const bp = new THREE.Mesh(G3('bpad', () => new THREE.BoxGeometry(.16, .02, .12)), gold); bp.position.set(x, -.02, zp); this.board.add(bp);
+      const a = new THREE.Vector3(x, -.01, zp), b = new THREE.Vector3(x, -.05, zq), m = a.clone().add(b).multiplyScalar(.5); m.y = .28;
+      this.board.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, m, b), 12, .008, 4, false), wireM));
+    }
+    // feed line along the front edge: every qubit's readout resonator hangs off it
+    const feedZ = cz + dd / 2 - .42, metal = new THREE.MeshStandardMaterial({ color: '#c9c6ea', metalness: .9, roughness: .25, emissive: col('#2b2a55'), emissiveIntensity: .4 });
+    this.board.add(beam(new THREE.Vector3(cx - dw / 2 + .2, -.02, feedZ), new THREE.Vector3(cx + dw / 2 - .2, -.02, feedZ), .022, metal));
     // pins along the long sides: purely decorative, they make the slab read as a chip
     const pinM = new THREE.MeshStandardMaterial({ color: '#8f86c8', metalness: .9, roughness: .3 });
     const np = Math.max(3, Math.round(w / .45));
@@ -507,13 +539,19 @@ class Chip extends View {
     this.picks = [];
     for (const [a, b] of T.edges) {
       const k = a < b ? a + '-' + b : b + '-' + a;
-      const m = emissive('#7d70ff', .55); const e = beam(this.P(a), this.P(b), .06, m); e.userData = { cur: col('#7d70ff'), want: col('#7d70ff'), r: .06, wr: .06 }; this.board.add(e); this.edgeM.set(k, e);
+      const m = emissive('#7d70ff', .55, { metal: .6, rough: .25 }), pa = this.P(a).setY(-.005), pb = this.P(b).setY(-.005), dv = pb.clone().sub(pa), Ld = dv.length(), un = dv.clone().normalize();
+      const e = Ld > 1.3 ? meander(pa.clone().addScaledVector(un, .5), pb.clone().addScaledVector(un, -.5), .13, Math.max(3, Math.round((Ld - 1) / .22)), .03, m, .12) : beam(pa, pb, .04, m);
+      e.userData = { cur: col('#7d70ff'), want: col('#7d70ff'), r: .06, wr: .06, flat: true }; this.board.add(e); this.edgeM.set(k, e);
       if (this.onEdge) { const hit = beam(this.P(a), this.P(b), .32, new THREE.MeshBasicMaterial({ visible: false })); hit.userData.onPick = () => this.onEdge(a, b); hit.userData.k = k; this.board.add(hit); this.picks.push(hit); }
     }
     for (let i = 0; i < T.n; i++) {
       const p = this.P(i);
-      const pad = new THREE.Mesh(G3('pad', () => new THREE.CylinderGeometry(.42, .46, .1, 36)), new THREE.MeshStandardMaterial({ color: '#2c2558', metalness: .85, roughness: .25, emissive: col('#251c5c'), emissiveIntensity: .5 }));
-      pad.position.copy(p).setY(-.0); this.board.add(pad);
+      // a transmon: cross-shaped capacitor pad in a cleared pocket, with its readout resonator meandering to the feed line
+      const pocket = new THREE.Mesh(G3('pocket', () => new THREE.BoxGeometry(1.25, .02, 1.25)), new THREE.MeshStandardMaterial({ color: '#15132e', roughness: .6, metalness: .2 })); pocket.position.copy(p).setY(-.03); this.board.add(pocket);
+      const [g1, g2] = [G3('cr1', () => crossGeo()[0]), G3('cr2', () => crossGeo()[1])];
+      for (const g of [g1, g2]) { const c = new THREE.Mesh(g, metal); c.position.copy(p).setY(-.005); this.board.add(c); }
+      const jj = new THREE.Mesh(G3('jj', () => new THREE.BoxGeometry(.12, .05, .12)), emissive(C.psi, .9)); jj.position.copy(p).setY(.02); jj.rotation.y = Math.PI / 4; this.board.add(jj);
+      if (feedZ - p.z > .9) this.board.add(meander(new THREE.Vector3(p.x, -.01, p.z + .5), new THREE.Vector3(p.x, -.01, feedZ), .12, Math.max(3, Math.round((feedZ - p.z - .5) / .18)), .016, metal, .08));
       const ring = new THREE.Mesh(G3('padring', () => new THREE.TorusGeometry(.55, .015, 8, 48)), basic(C.vio, .5)); ring.rotation.x = -Math.PI / 2; ring.position.copy(p).setY(.0); this.board.add(ring);
       const l = decal('c' + i, { color: C.mut, h: .24, size: 40 }); l.rotation.x = -Math.PI / 2; l.position.copy(p).add(new THREE.Vector3(0, .07, .78)); this.board.add(l);
     }
@@ -581,7 +619,7 @@ class Chip extends View {
       const u = e.userData; u.cur.lerp(u.want, s); e.material.emissive.copy(u.cur); u.r = lerp(u.r, u.wr, s);
       let ei = u.cls ? 1.3 + Math.sin(t * 6) * .25 : .55; if (this.hover && this.hover.userData.k === k) { e.material.emissive.set('#ffffff'); ei = 1.4; }
       e.material.emissiveIntensity = ei;
-      const L = e.scale.y; e.scale.set(u.r / .06, L, u.r / .06);
+      if (!u.flat) { const L = e.scale.y; e.scale.set(u.r / .06, L, u.r / .06); }
     }
     for (const [, tk] of this.tok) { const g = tk.userData.glow; tk.userData.halo.material.opacity = g ? .7 + Math.sin(t * 6) * .25 : .45; const sc = g ? 2.1 + Math.sin(t * 6) * .3 : 1.4; tk.userData.halo.scale.set(sc, sc, 1); if (!tk.userData.moving) tk.position.y = .42 + Math.sin(t * 2 + tk.userData.at) * .04; }
     for (const a of this.arcs || []) { a.m.opacity = .55 + Math.sin(t * 7) * .35; a.dot.position.copy(a.curve.getPoint((t * .6) % 1)); }
