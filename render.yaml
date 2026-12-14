@@ -1,0 +1,15 @@
+# Render blueprint: the Qiskit + Aer + Gemini backend as a free web service.
+# Render → New → Blueprint → pick this repository. GEMINI_API_KEY is optional and is set in the Render dashboard, never in this file.
+services:
+  - type: web
+    name: agentic-circuit-lab
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GEMINI_API_KEY
+        sync: false

@@ -5586,15 +5586,21 @@ const LIVE={on:false,use:true,base:"",info:null,err:""};
 const withIds=gs=>(gs||[]).map(g=>({t:g.t,q:g.q.slice(),id:uid()}));
 function liveCounts(o){const c={};for(const k in o)c[+k]=o[k];Object.defineProperty(c,"__live",{value:true});return c}
 const RC=(c,f,n)=>c.__live?c:remapCounts(c,f,n);
+/* The hosted Qiskit backend (Render). Leave "" to run in the browser only. ?backend=URL overrides it. */
+const QISKIT_BACKEND="";
 async function liveDetect(){
-  const qs=new URLSearchParams(location.search),bases=[];
+  const qs=new URLSearchParams(location.search),bases=[],local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if(qs.get("backend"))bases.push(qs.get("backend").replace(/\/$/,""));
-  if(/^https?:/.test(location.protocol))bases.push(location.origin);
-  bases.push("http://localhost:8000");
-  for(const b of [...new Set(bases)]){try{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),1500);
-      const r=await fetch(b+"/api/health",{signal:ctl.signal});clearTimeout(to);if(!r.ok)continue;const j=await r.json();
-      if(j&&j.versions&&j.versions.qiskit){LIVE.on=true;LIVE.base=b;LIVE.info=j;break}}catch(e){}}
-  liveBadge()}
+  if(/^https?:/.test(location.protocol)&&!/\.hf\.space$|huggingface\.co$/.test(location.hostname))bases.push(location.origin);
+  if(QISKIT_BACKEND)bases.push(QISKIT_BACKEND.replace(/\/$/,""));
+  if(local||location.protocol=="file:")bases.push("http://localhost:8000");
+  for(const b of [...new Set(bases)]){const remote=b==QISKIT_BACKEND.replace(/\/$/,"")||b==qs.get("backend");
+    try{if(remote){LIVE.waking=b;window.elog&&elog("QISKIT",`→ ${b}/api/health · waking the Qiskit server (a free server can take up to a minute after it sleeps)`);liveBadge()}
+      const ctl=new AbortController(),t0=performance.now(),to=setTimeout(()=>ctl.abort(),remote?90000:1500);
+      const r=await fetch(b+"/api/health",{signal:ctl.signal});clearTimeout(to);if(!r.ok)throw new Error("HTTP "+r.status);const j=await r.json();
+      if(j&&j.versions&&j.versions.qiskit){LIVE.on=true;LIVE.base=b;LIVE.info=j;LIVE.waking=null;window.elog&&elog("QISKIT",`← connected in ${((performance.now()-t0)/1000).toFixed(1)} s · Qiskit ${j.versions.qiskit} + Aer ${j.versions.qiskit_aer} · ${j.llm&&j.llm.enabled?"Gemini "+j.llm.model+" on the server":"no Gemini key on the server"}`);break}}
+    catch(e){if(remote&&window.elog)elog("ERR",`Qiskit server not reachable (${e.name=="AbortError"?"timed out":e.message}) · the browser simulator keeps working`)}}
+  LIVE.waking=null;liveBadge()}
 function liveBadge(){const el=$("#modebar");if(!el)return;const I=LIVE.info;
   if(LIVE.on){const llm=I.llm.enabled?`Gemini <b>${esc(I.llm.model)}</b>`:`rules <span class="mut">(no API key on the server)</span>`;
     el.className="modebar "+(LIVE.use?"live":"off");
@@ -5921,7 +5927,7 @@ async function runAgent(autoplay=true,jump,replay){const text=$("#prompt").value
   let r,X=null;
   if(LIVE.on&&LIVE.use&&parseRules(text).task!="maxcut"){const bug=BUGS[bugI%BUGS.length].gates().map(g=>({t:g.t,q:g.q}));
     const wp=waitShow(text,!!replay);setTimeout(()=>follow($("#livewait .lw-in"),"center",true),60);
-    const call=liveCall({prompt:text,rules:parseRules(text),noise:NZ,shots:SHOTS,bug,replay:replay||null}).then(x=>({x}),e=>({e}));
+    const bplan=(K.on&&K.key&&!(LIVE.info.llm&&LIVE.info.llm.enabled))?await interpret(text):null;const call=liveCall({prompt:text,rules:bplan&&bplan.ok!==false&&bplan.task!="maxcut"?bplan:parseRules(text),noise:NZ,shots:SHOTS,bug,replay:replay||null}).then(x=>({x}),e=>({e}));
     const res=await Promise.race([call,wp]);waitHide();
     if(res=="cancel"){LIVE.err="cancelled";}else if(res.e){LIVE.err=res.e.message}else X=res.x;
     if(X){if(!X.ok)r={ok:false,reason:X.reason,via:X.via};else r={ok:true,state:X.spec.state,n:X.spec.n,topo:X.spec.topo,goal:X.spec.goal,debug:X.spec.debug,notes:X.spec.notes||[],via:X.via=="gemini"?"llm":"rules"}}
@@ -6174,7 +6180,8 @@ function elog(tag,msg){const el=$("#elog");if(!el)return;const d=document.create
 const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e4?(n/1e3).toFixed(1)+"k":n.toLocaleString("en");
 function engRender(){const st=(id,on,txt,cls="")=>{const e=$(id);if(!e)return;e.className="erow"+(on?" on":"")+(cls?" "+cls:"");e.querySelector(".est").innerHTML=txt};
   st("#e-sim",true,`ACTIVE · ${fmt(ENG.sv)} statevector sims · ${fmt(ENG.shots)} shots · ${fmt(ENG.routes)} routings`);
-  if(LIVE.on&&LIVE.use)st("#e-qk",true,`CONNECTED · Qiskit ${esc(LIVE.info.versions.qiskit)} + Aer ${esc(LIVE.info.versions.qiskit_aer)}${ENG.qk.calls?` · ${ENG.qk.calls} calls · ${(ENG.qk.ms/1000).toFixed(1)} s`:""}`,ENG.qk.busy?"busy":"");
+  if(LIVE.waking)st("#e-qk",false,"WAKING UP the Qiskit server… (free hosting sleeps when idle; up to a minute)","busy warn");
+  else if(LIVE.on&&LIVE.use)st("#e-qk",true,`CONNECTED · Qiskit ${esc(LIVE.info.versions.qiskit)} + Aer ${esc(LIVE.info.versions.qiskit_aer)}${ENG.qk.calls?` · ${ENG.qk.calls} calls · ${(ENG.qk.ms/1000).toFixed(1)} s`:""}`,ENG.qk.busy?"busy":"");
   else st("#e-qk",false,LIVE.on?"connected but switched off":"NOT RUNNING here · static page has no Python. Runs from the GitHub repo: uvicorn server.app:app");
   const srv=LIVE.on&&LIVE.use&&LIVE.info.llm&&LIVE.info.llm.enabled;
   if(K.on&&K.key)st("#e-llm",true,`${ENG.llm.err?"ERROR · "+esc(ENG.llm.err):ENG.llm.busy?"THINKING…":ENG.llm.calls?"ACTIVE":"READY"} · ${esc(K.model)}${ENG.llm.calls?` · ${ENG.llm.calls} calls · avg ${(ENG.llm.ms/ENG.llm.calls/1000).toFixed(2)} s · ${fmt(ENG.llm.tin)} in / ${fmt(ENG.llm.tout)} out tokens`:""}`,ENG.llm.err?"warn":ENG.llm.busy?"busy":"");
