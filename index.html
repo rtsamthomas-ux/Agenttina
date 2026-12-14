@@ -5567,7 +5567,7 @@ function liveBadge(){const el=$("#modebar");if(!el)return;const I=LIVE.info;
     el.className="modebar "+(LIVE.use?"live":"off");
     el.innerHTML=`<span class="dot"></span><b>${LIVE.use?"LIVE":"OFFLINE"}</b><span class="sep">·</span>Qiskit <b>${esc(I.versions.qiskit)}</b><span class="sep">+</span>Aer <b>${esc(I.versions.qiskit_aer)}</b><span class="sep">+</span>${llm}<span class="sp"></span><label class="m"><input type="checkbox" id="liveuse" ${LIVE.use?"checked":""}> use the live backend</label>`;
     $("#liveuse").onchange=e=>{LIVE.use=e.target.checked;SFX.click();liveBadge()}}
-  else{el.className="modebar off";el.innerHTML=`<span class="dot"></span><b>OFFLINE</b><span class="sep">·</span>in-browser simulator<span class="sp"></span><span class="mut">Run <code>uvicorn server.app:app</code> for real Qiskit + Gemini, then reload</span>`}
+  else{el.className="modebar off";el.innerHTML=`<span class="dot"></span><b>BROWSER MODE</b><span class="sep">·</span>browser simulation (same agent loop, rule-based agent)<span class="sp"></span><span class="mut">The full Qiskit + Aer + Gemini backend runs from the GitHub repo: <code>uvicorn server.app:app</code></span>`}
   const hb=$("#hbadge");if(hb)hb.textContent=LIVE.on&&LIVE.use?(LIVE.info.llm.enabled?"Live · Qiskit + Gemini":"Live · Qiskit + Aer"):"Simulated in your browser";
   const v=$("#via");if(v&&!P.ep)v.textContent=LIVE.on&&LIVE.use?"live backend":"offline rules"}
 async function liveCall(body){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),240000);
