@@ -53,6 +53,36 @@ async def run_agent(req: AgentReq):
         raise HTTPException(400, str(e))
 
 
+class MaxCutReq(BaseModel):
+    edges: list[list[int]] = Field(max_length=20)
+    gamma: float
+    beta: float
+    chip: str = "line"
+    gates: list[dict] = Field(max_length=120)
+    final: list[int]
+    noise: dict = Field(default_factory=lambda: {"p1": .001, "p2": .02, "ro": .02})
+    shots: int = 4096
+
+
+@app.post("/api/maxcut")
+async def maxcut(req: MaxCutReq):
+    """Real-life mission: re-check the page's QAOA circuit on Qiskit Statevector, Qiskit's transpiler and Qiskit Aer."""
+    try:
+        n = 1 + max(max(a, b) for a, b, _ in req.edges)
+        if not 2 <= n <= 6 or any(len(e) != 3 or e[2] < 0 or e[2] > 10 or e[0] == e[1] for e in req.edges):
+            raise ValueError("edges must be [a, b, weight] on 2-6 nodes, weights 0..10")
+        if sorted(req.final) != list(range(n)):
+            raise ValueError("final must be a permutation of the qubits")
+        if req.chip not in ("line", "ring", "full"):
+            raise ValueError("unknown chip")
+        gates = qcore.validate_gates(req.gates, n, allow_swap=True, max_len=120, allow_rot=True)
+        noise = {k: min(max(float(req.noise.get(k, 0)), 0.0), 0.2) for k in ("p1", "p2", "ro")}
+        shots = min(max(int(req.shots), 100), 8192)
+        return await run_in_threadpool(qcore.maxcut_check, req.edges, n, req.gamma, req.beta, req.chip, gates, req.final, noise, shots)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/")
 def index():
     return FileResponse(ROOT / "index.html")

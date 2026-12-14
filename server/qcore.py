@@ -25,6 +25,7 @@ from qiskit_aer import AerSimulator
 from qiskit_aer.noise import NoiseModel, ReadoutError, depolarizing_error
 
 ONE_Q = ("h", "x", "y", "z", "s", "t")
+ROT = ("rz", "rx")  # rotations with an angle "a" (used by the QAOA mission)
 BASIS_WITH_SWAP = list(ONE_Q) + ["cx", "swap"]
 ROUTERS = ("basic", "sabre")  # "lookahead" hung on some inputs in Qiskit 2.6, so it is left out
 VERSIONS = {"qiskit": qiskit.__version__, "qiskit_aer": qiskit_aer.__version__}
@@ -49,14 +50,14 @@ def coupling(kind: str, n: int) -> CouplingMap:
 
 
 # ---------------------------------------------------------------- gate lists
-def validate_gates(gates, n: int, allow_swap: bool = False, max_len: int = 40) -> list[dict]:
+def validate_gates(gates, n: int, allow_swap: bool = False, max_len: int = 40, allow_rot: bool = False) -> list[dict]:
     """Clean and check an untrusted gate list (from the browser or the LLM)."""
     if not isinstance(gates, list) or not gates:
         raise ValueError("gates must be a non-empty list")
     if len(gates) > max_len:
         raise ValueError(f"too many gates ({len(gates)} > {max_len})")
     out = []
-    ok = set(ONE_Q) | {"cx"} | ({"sw"} if allow_swap else set())
+    ok = set(ONE_Q) | {"cx"} | ({"sw"} if allow_swap else set()) | (set(ROT) if allow_rot else set())
     for i, g in enumerate(gates):
         if not isinstance(g, dict):
             raise ValueError(f"gate {i + 1} is not an object")
@@ -75,7 +76,13 @@ def validate_gates(gates, n: int, allow_swap: bool = False, max_len: int = 40) -
             raise ValueError(f"gate {i + 1}: qubit out of range 0..{n - 1}")
         if need == 2 and q[0] == q[1]:
             raise ValueError(f"gate {i + 1}: control and target must differ")
-        out.append({"t": t, "q": list(q)})
+        g2 = {"t": t, "q": list(q)}
+        if t in ROT:
+            a = g.get("a")
+            if not isinstance(a, (int, float)) or isinstance(a, bool) or not math.isfinite(a) or abs(a) > 100:
+                raise ValueError(f"gate {i + 1}: {t} needs a finite angle 'a'")
+            g2["a"] = float(a)
+        out.append(g2)
     return out
 
 
@@ -92,6 +99,8 @@ def to_qc(gates: list[dict], n: int, fold: int = 1) -> QuantumCircuit:
         elif t == "cx":
             for _ in range(fold):
                 qc.cx(q[0], q[1])
+        elif t in ROT:
+            getattr(qc, t)(g["a"], q[0])
         else:
             getattr(qc, t)(q[0])
     return qc
@@ -193,7 +202,7 @@ def search(cands: dict[str, list[dict]], n: int, chip: str, goal: str, routers=R
 def noise_model(p1: float, p2: float, ro: float, n: int) -> NoiseModel:
     nm = NoiseModel()
     if p1 > 0:
-        nm.add_all_qubit_quantum_error(depolarizing_error(p1, 1), list(ONE_Q))
+        nm.add_all_qubit_quantum_error(depolarizing_error(p1, 1), list(ONE_Q) + list(ROT))
     if p2 > 0:
         nm.add_all_qubit_quantum_error(depolarizing_error(p2, 2), ["cx"])
     if ro > 0:
@@ -262,3 +271,39 @@ def qasm(gates: list[dict], n: int, final: list[int], layout: list[int], header:
              "// final layout:   " + ", ".join(f"q{l}->phys {p}" for l, p in enumerate(final)),
              rest]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- real-life mission: weighted Max-Cut with QAOA (p = 1)
+def qaoa_circuit(edges: list[list[int]], n: int, gamma: float, beta: float) -> QuantumCircuit:
+    """H on every qubit, exp(+i*gamma*w*ZZ/2) per link (CX, RZ(-gamma*w), CX), then RX(2*beta) on every qubit."""
+    qc = QuantumCircuit(n)
+    qc.h(range(n))
+    for a, b, w in edges:
+        qc.cx(a, b)
+        qc.rz(-gamma * w, b)
+        qc.cx(a, b)
+    for q in range(n):
+        qc.rx(2 * beta, q)
+    return qc
+
+
+def maxcut_check(edges, n: int, gamma: float, beta: float, chip: str, gates: list[dict], final: list[int],
+                 noise: dict, shots: int, seed: int = 4242) -> dict:
+    cut = [sum(w for a, b, w in edges if ((i >> a) & 1) != ((i >> b) & 1)) for i in range(2 ** n)]
+    best = max(cut)
+    opt = [i for i in range(2 ** n) if cut[i] == best]
+    logical = qaoa_circuit(edges, n, gamma, beta)
+    p = Statevector.from_instruction(logical).probabilities()  # index bit l = qubit l, same as the page
+    t = transpile(logical, coupling_map=coupling(chip, n), basis_gates=["cx", "rz", "rx", "h"], optimization_level=1, seed_transpiler=7)
+    ops = t.count_ops()
+    counts = run(gates, n, final, noise, shots, seed)
+    top = max(counts, key=counts.get)
+    return {
+        "versions": VERSIONS, "best_cut": best, "optimal": opt,
+        "p_best_ideal": float(sum(p[i] for i in opt)),
+        "expected_cut_ideal": float(sum(p[i] * cut[i] for i in range(2 ** n))),
+        "transpiled": {"cx": int(ops.get("cx", 0)), "depth": int(t.depth())},
+        "counts_noisy": {str(k): v for k, v in counts.items()},
+        "p_best_noisy": sum(counts.get(i, 0) for i in opt) / shots,
+        "top_plan": "".join(str((top >> q) & 1) for q in range(n)), "top_cut": cut[top],
+    }

@@ -378,8 +378,8 @@ class Circuit extends View {
       const m = emissive(color, mode == 'physical' ? .35 : .7, { opacity: .85 });
       const w = new THREE.Mesh(G3('wire', () => new THREE.CylinderGeometry(.028, .028, 1, 10)), m);
       w.rotation.z = Math.PI / 2; w.userData.q = q; w.position.z = q * WS; this.wires.add(w);
-      const lb = label(txt, { color, h: .3, size: 44, weight: 700 }); lb.position.set(-1.05, .02, q * WS); lb.center.set(1, .5); this.wires.add(lb);
-      const k = label('|0⟩', { color: C.dim, h: .22, size: 36 }); k.position.set(-.62, .02, q * WS); k.center.set(.5, .5); this.wires.add(k);
+      const lb = label(txt, { color, h: .3, size: 44, weight: 700 }); lb.position.set(-1.0, .02, q * WS); lb.center.set(1, .5); this.wires.add(lb);
+      const k = label('|0⟩', { color: C.dim, h: .22, size: 36 }); k.position.set(-.5, .02, q * WS); k.center.set(.5, .5); k.scale.multiplyScalar(.8); this.wires.add(k);
       if (this.opts.slots) {
         const hit = new THREE.Mesh(new THREE.BoxGeometry(1, .5, WS * .9), new THREE.MeshBasicMaterial({ visible: false }));
         hit.position.z = q * WS; hit.userData.slot = q; hit.userData.onPick = () => this.o.slots && this.o.slots(q); this.wires.add(hit);
@@ -942,8 +942,8 @@ class NoiseSurf extends View {
     this.slice = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 + .8, NY(1) + .4), basic(C.ent, .07)); this.slice.position.set((x0 + x1) / 2, NY(1) / 2 + .1, 0); this.root.add(this.slice);
     this.curve = new THREE.Group(); this.root.add(this.curve); this.pts = new THREE.Group(); this.root.add(this.pts);
     this.sliceL = label(' ', { color: C.ent, h: .26, size: 38, weight: 700 }); this.root.add(this.sliceL);
-    this.z = 0; this.zw = 0; this.ro = -1;
-    this.fit(new THREE.Vector3(-.3, 1.2, .2), 8.6, 6.2, -.62, .5, 1.02, true);
+    this.z = 0; this.zw = 0; this.ro = -1; this.endY = 2;
+    this.fit(new THREE.Vector3(-.6, 1.3, .3), 10.5, 7.4, -.62, .5, 1.0, true);
   }
   surface(ro) {
     const g = this.surfG, pos = g.attributes.position, colr = [];
@@ -971,12 +971,13 @@ class NoiseSurf extends View {
       const h = glow(C.psi, .7, .6); h.position.copy(s.position); this.pts.add(h);
       s.scale.setScalar(.01); this.anim(400, k => s.scale.setScalar(Math.max(.01, k)), back, i * 60);
     });
+    this.endY = NY(Math.pow(1 - p2, 12) * Math.pow(1 - ro, 3));
     setLabel(this.sliceL, `you are here: ${(p2 * 100).toFixed(1)}% error`, { color: C.ent, h: .26, size: 38, weight: 700 });
     if (this.z === 0 && !this.inited) { this.z = this.zw; this.inited = true; }
   }
   update(dt) {
     this.z = lerp(this.z, this.zw, 1 - Math.pow(.002, dt));
-    this.slice.position.z = this.curve.position.z = this.pts.position.z = this.z; this.sliceL.position.set(NX(12) + .2, NY(1) + .2, this.z);
+    this.slice.position.z = this.curve.position.z = this.pts.position.z = this.z; this.sliceL.position.set(NX(12) + .9, this.endY + .45, this.z);
   }
 }
 
@@ -1080,11 +1081,123 @@ class Intro extends View {
   }
 }
 
+/* ================================================================== NETWORK: the real-life problem (cell towers + interference links) in 3D
+ * Each tower is one qubit. Its colour is its frequency band (0 = band A, 1 = band B, null = undecided / superposition).
+ * A link between two towers is interference: it turns green when the two towers are on different bands (the link is "cut").
+ */
+const BAND = [C.psi, C.ent];
+class Net extends View {
+  constructor(el, o = {}) {
+    super(el, { pitch: .78, dist: 10, sway: .05, rim: C.psi, ...o });
+    this.root = new THREE.Group(); this.scene.add(this.root); this.tw = []; this.ln = []; this.sig = '';
+  }
+  build(G) {
+    disposeTree(this.root); this.root.clear(); this.tw = []; this.ln = []; this.picks = [];
+    const P = p => new THREE.Vector3(p[0], 0, p[1]);
+    const xs = G.nodes.map(n => n.pos[0]), zs = G.nodes.map(n => n.pos[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, w = Math.max(...xs) - Math.min(...xs) + 3, d = Math.max(...zs) - Math.min(...zs) + 3;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(w, .2, d), new THREE.MeshStandardMaterial({ color: '#0f0c26', roughness: .7, metalness: .3, emissive: col('#090720') }));
+    plate.position.set(cx, -.12, cz); this.root.add(plate);
+    const gr = floorGrid(w - .2, d - .2, '#2e2862', .4); gr.position.set(cx, -.01, cz); this.root.add(gr);
+    // a few low "city blocks" for context
+    const R = (() => { let a = 11; return () => { a = (a * 9301 + 49297) % 233280; return a / 233280; }; })();
+    const bm = new THREE.MeshStandardMaterial({ color: '#191440', roughness: .8, emissive: col('#0d0a2a') });
+    for (let i = 0; i < 26; i++) { const bx = cx + (R() - .5) * (w - .8), bz = cz + (R() - .5) * (d - .8); if (G.nodes.some(n => Math.hypot(n.pos[0] - bx, n.pos[1] - bz) < .9)) continue; const h = .15 + R() * .5; const b = new THREE.Mesh(G3('blk', () => new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0)), bm); b.scale.set(.3 + R() * .3, h, .3 + R() * .3); b.position.set(bx, 0, bz); this.root.add(b); }
+    G.edges.forEach(([a, b, wgt]) => {
+      const pa = P(G.nodes[a].pos).setY(1.55), pb = P(G.nodes[b].pos).setY(1.55), mid = pa.clone().add(pb).multiplyScalar(.5); mid.y += .35 + pa.distanceTo(pb) * .12;
+      const curve = new THREE.QuadraticBezierCurve3(pa, mid, pb);
+      const m = basic(C.err, .9); const t = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .025 + wgt * .018, 8, false), m); this.root.add(t);
+      const lb = label(String(wgt), { color: C.ink, h: .28, size: 40, weight: 800, bg: 'rgba(12,10,30,.85)', border: '#5a5290' }); lb.position.copy(curve.getPoint(.5)).add(new THREE.Vector3(0, .25, 0)); this.root.add(lb);
+      const beads = [0, 1, 2].map(() => { const g = glow(C.err, .3, .9); this.root.add(g); return g; });
+      this.ln.push({ a, b, wgt, m, curve, beads, lb });
+    });
+    G.nodes.forEach((n, i) => {
+      const g = new THREE.Group(); g.position.copy(P(n.pos)); this.root.add(g);
+      const mastM = new THREE.MeshStandardMaterial({ color: '#cfc9ff', metalness: .8, roughness: .3 });
+      const mast = new THREE.Mesh(G3('mast', () => new THREE.CylinderGeometry(.04, .1, 1.4, 8).translate(0, .7, 0)), mastM); g.add(mast);
+      const base = new THREE.Mesh(G3('mbase', () => new THREE.CylinderGeometry(.32, .36, .12, 24)), new THREE.MeshStandardMaterial({ color: '#2c2558', metalness: .8, roughness: .3 })); base.position.y = .06; g.add(base);
+      const headM = new THREE.MeshStandardMaterial({ color: '#222', emissive: col('#ffffff'), emissiveIntensity: .9, roughness: .3 });
+      const head = new THREE.Mesh(G3('mhead', () => new THREE.SphereGeometry(.2, 20, 14)), headM); head.position.y = 1.55; g.add(head);
+      const rings = [0, 1].map(k => { const r = new THREE.Mesh(G3('wave', () => new THREE.TorusGeometry(.4, .018, 6, 40)), basic('#ffffff', .6, true)); r.rotation.x = -Math.PI / 2; r.position.y = 1.55; g.add(r); return r; });
+      const h = glow('#ffffff', 1.4, .5); h.position.y = 1.55; g.add(h);
+      const nm = label(n.name, { color: C.ink, h: .3, size: 40, weight: 700 }); nm.position.y = 2.15; g.add(nm);
+      const q = label('q' + i, { color: C.mut, h: .24, size: 36 }); q.position.y = 2.48; g.add(q);
+      const bl = label(' ', { color: C.ink, h: .24, size: 36, weight: 700 }); bl.position.set(0, .08, .62); g.add(bl);
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 2.2, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.1; g.add(hit);
+      hit.userData.onPick = () => this.onTower && this.onTower(i); this.picks.push(hit);
+      this.tw.push({ g, headM, h, rings, bl, cur: col('#ffffff'), want: col('#ffffff'), band: null });
+    });
+    this.fit(new THREE.Vector3(cx, .9, cz + .3), w, d * .75 + 1.6, 0, .78, 1.0, true);
+  }
+  /** G: {nodes:[{name,pos:[x,z]}], edges:[[a,b,w]]} · bands: [0|1|null] · o: {onTower} */
+  set(G, bands, o = {}) {
+    const sig = JSON.stringify(G); if (sig !== this.sig) { this.sig = sig; this.build(G); }
+    this.onTower = o.onTower || null;
+    this.tw.forEach((t, i) => {
+      const b = bands ? bands[i] : null; t.band = b; t.want = col(b == null ? '#ffffff' : BAND[b]);
+      setLabel(t.bl, b == null ? 'band ?' : b ? 'band B' : 'band A', { color: b == null ? C.mut : BAND[b], h: .24, size: 36, weight: 700 });
+    });
+    this.ln.forEach(l => { const bA = bands ? bands[l.a] : null, bB = bands ? bands[l.b] : null; l.state = bA == null || bB == null ? 'u' : bA !== bB ? 'cut' : 'bad'; });
+  }
+  update(dt, t) {
+    const s = 1 - Math.pow(.003, dt);
+    this.tw.forEach((w, i) => {
+      if (w.band == null) w.want.setHSL(((t * .15 + i * .2) % 1), .7, .75);
+      w.cur.lerp(w.want, s); w.headM.emissive.copy(w.cur); w.h.material.color.copy(w.cur);
+      w.rings.forEach((r, k) => { const u = ((t * .6 + k * .5 + i * .13) % 1); r.scale.setScalar(.6 + u * 2.2); r.material.opacity = .55 * (1 - u); r.material.color.copy(w.cur); });
+    });
+    this.ln.forEach((l, j) => {
+      const c = l.state == 'cut' ? C.ok : l.state == 'bad' ? C.err : '#9d93d8';
+      l.m.color.lerp(col(c), s); l.m.opacity = l.state == 'bad' ? .6 + Math.sin(t * 8 + j) * .35 : .85;
+      l.beads.forEach((b, k) => { b.material.color.copy(l.m.color); b.position.copy(l.curve.getPoint(((t * (l.state == 'bad' ? .9 : .35)) + k / 3 + j * .07) % 1)); b.material.opacity = l.state == 'cut' ? .5 : .95; });
+    });
+  }
+}
+
+/* ================================================================== LANDSCAPE: the expected cut over the two QAOA angles, with the optimizer's path */
+class Land extends View {
+  constructor(el, o = {}) { super(el, { pitch: .62, yaw: -.55, dist: 11, sway: .06, ...o }); this.root = new THREE.Group(); this.scene.add(this.root); }
+  /** grid: rows over β, cols over γ, values = expected cut · lo/hi: colour range · path: [[gi, bj, val]] in grid units · best index */
+  set(L) {
+    disposeTree(this.root); this.root.clear();
+    const NXc = L.grid[0].length, NYc = L.grid.length, W = 6, D = 4, H = 2.6, lo = L.lo, hi = L.hi;
+    const X = i => (i / (NXc - 1) - .5) * W, Z = j => (.5 - j / (NYc - 1)) * D, Y = v => (v - lo) / (hi - lo) * H;
+    const g = new THREE.PlaneGeometry(W, D, NXc - 1, NYc - 1), pos = g.attributes.position, colr = [];
+    for (let j = 0; j < NYc; j++) for (let i = 0; i < NXc; i++) {
+      const k = j * NXc + i, v = L.grid[NYc - 1 - j][i], u = clamp((v - lo) / (hi - lo));
+      pos.setXYZ(k, X(i), Y(v), Z(NYc - 1 - j));
+      const c = new THREE.Color().setHSL(.72 - u * .5, .85, .3 + u * .3); colr.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3)); g.computeVertexNormals();
+    this.root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .45, metalness: .1, emissive: col('#ffffff'), emissiveIntensity: .1, transparent: true, opacity: .88 })));
+    this.root.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: .07 })));
+    const fl = floorGrid(W, D, '#2a2550', .5); fl.position.y = -.02; this.root.add(fl);
+    const t1 = label('γ · cost angle →', { color: C.ink, h: .26, size: 40 }); t1.position.set(0, -.3, D / 2 + .55); this.root.add(t1);
+    const t2 = label('β · mixer angle →', { color: C.ink, h: .26, size: 40 }); t2.position.set(-W / 2 - 1, -.2, 0); this.root.add(t2);
+    const t3 = label('expected cut ↑', { color: C.ink, h: .26, size: 40 }); t3.position.set(-W / 2 - .3, H + .4, -D / 2); this.root.add(t3);
+    const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-W / 2, 0, -D / 2), new THREE.Vector3(-W / 2, H, -D / 2)]), new THREE.LineBasicMaterial({ color: col(C.mut) })); this.root.add(stem);
+    [lo, (lo + hi) / 2, hi].forEach(v => { const l = label(v.toFixed(1), { color: C.mut, h: .2, size: 34 }); l.position.set(-W / 2 - .35, Y(v), -D / 2); this.root.add(l); });
+    // the optimizer path
+    const pts = (L.path || []).map(([i, j, v]) => new THREE.Vector3(X(i), Y(v) + .08, Z(j)));
+    if (pts.length > 1) {
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), pts.length * 8, .04, 8, false), basic('#ffffff'));
+      const cnt = tube.geometry.index.count; tube.geometry.setDrawRange(0, 0); this.root.add(tube);
+      const dots = pts.map((p, k) => { const d = new THREE.Mesh(G3('ldot', () => new THREE.SphereGeometry(.08, 12, 8)), basic(k == 0 ? C.amp : '#ffffff')); d.position.copy(p); d.scale.setScalar(.01); this.root.add(d); return d; });
+      const st = label('start', { color: C.amp, h: .22, size: 36 }); st.position.copy(pts[0]).add(new THREE.Vector3(0, .35, 0)); this.root.add(st);
+      const end = pts[pts.length - 1], beacon = beam(end.clone(), end.clone().add(new THREE.Vector3(0, 1.4, 0)), .03, basic(C.ok, .9)); beacon.scale.y = .001; this.root.add(beacon);
+      const bl = label(L.bestText || 'best', { color: C.ok, h: .26, size: 40, weight: 700, bg: 'rgba(8,24,16,.85)', border: C.ok }); bl.position.copy(end).add(new THREE.Vector3(0, 1.65, 0)); bl.material.opacity = 0; this.root.add(bl);
+      this.anim(1800, k => { tube.geometry.setDrawRange(0, Math.floor(cnt * k / 6) * 6); dots.forEach((d, q) => { if (q / (dots.length - 1) <= k + .001) d.scale.setScalar(1); }); }, t => t, 300)
+        .then(() => this.anim(500, k => { beacon.scale.y = Math.max(.001, 1.4 * k); beacon.position.y = end.y + .7 * k; bl.material.opacity = k; }, back));
+    }
+    this.fit(new THREE.Vector3(0, 1.1, .2), W + 2, D + 2.2, -.55, .62, 1.02, true);
+  }
+}
+
 /* ================================================================== public API (window.Q3) */
 const make = Cls => (el, o) => supported() ? new Cls(el, o) : null;
 export const ok = () => supported();
 export const circuit = make(Circuit), chip = make(Chip), loop = make(Loop), bars = make(Bars), blochRow = make(BlochRow),
-  blochLab = make(BlochLab), ent = make(EntLab), noise = make(NoiseSurf), mit = make(Mit), hero = make(Hero), intro = make(Intro);
+  blochLab = make(BlochLab), ent = make(EntLab), net = make(Net), land = make(Land), noise = make(NoiseSurf), mit = make(Mit), hero = make(Hero), intro = make(Intro);
 export function block(v) { BLOCK = v || null; }
 export { blochVectors, phaseColor };
 export function phaseCss(ph) { return '#' + phaseColor(ph).getHexString(); }
