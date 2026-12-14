@@ -576,7 +576,7 @@ class Chip extends View {
   }
   token(l) {
     const g = new THREE.Group(), c = QC[l % 8];
-    const s = new THREE.Mesh(G3('tok', () => new THREE.SphereGeometry(.3, 28, 20)), new THREE.MeshStandardMaterial({ color: col(c).multiplyScalar(.35), emissive: col(c), emissiveIntensity: .85, roughness: .2, metalness: .1 }));
+    const s = new THREE.Mesh(G3('tok', () => new THREE.SphereGeometry(.3, 32, 24)), new THREE.MeshPhysicalMaterial({ color: col(c).multiplyScalar(.35), emissive: col(c), emissiveIntensity: .8, roughness: .08, metalness: .05, clearcoat: 1, clearcoatRoughness: .04 }));
     g.add(s); const h = glow(c, 1.5, .55); g.add(h); g.userData.halo = h;
     const lb = label('q' + l, { color: c, h: .32, size: 44, weight: 800 }); lb.position.y = .62; g.add(lb);
     return g;
@@ -750,7 +750,7 @@ class Bars extends View {
       const c = it.color ? col(it.color) : it.cls == 'goal' ? col(C.ok) : it.cls == 'bad' ? col(C.err) : it.ph != null ? phaseColor(it.ph) : col(C.psi);
       if (!b) {
         b = new THREE.Group();
-        const m = new THREE.MeshStandardMaterial({ color: c.clone().multiplyScalar(.5), emissive: c.clone(), emissiveIntensity: .55, roughness: .25, metalness: .2, transparent: true, opacity: .92 });
+        const m = new THREE.MeshPhysicalMaterial({ color: c.clone().multiplyScalar(.5), emissive: c.clone(), emissiveIntensity: .5, roughness: .12, metalness: .15, clearcoat: 1, clearcoatRoughness: .06, transparent: true, opacity: .92 });
         const box = new THREE.Mesh(G3('bar', () => new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0)), m); b.add(box);
         const cap = glow(c.getStyle(), 1, .7); b.add(cap);
         const val = label(' ', { color: C.ink, h: .22, size: 34 }); b.add(val);
@@ -814,7 +814,7 @@ class Bars extends View {
 const bw = v => new THREE.Vector3(v[1], v[2], v[0]); // Bloch → world
 function blochSphere(R = 1, o = {}) {
   const g = new THREE.Group(), c = o.color || C.psi;
-  const shell = new THREE.Mesh(G3('bshell', () => new THREE.SphereGeometry(1, 48, 32)), new THREE.MeshStandardMaterial({ color: col(c).multiplyScalar(.2), emissive: col(c), emissiveIntensity: .06, transparent: true, opacity: .16, roughness: .1, metalness: .2, depthWrite: false, side: THREE.DoubleSide }));
+  const shell = new THREE.Mesh(G3('bshell', () => new THREE.SphereGeometry(1, 48, 32)), new THREE.MeshPhysicalMaterial({ color: col(c).multiplyScalar(.2), emissive: col(c), emissiveIntensity: .06, transparent: true, opacity: .2, roughness: .05, metalness: .1, clearcoat: 1, clearcoatRoughness: .05, depthWrite: false, side: THREE.DoubleSide }));
   shell.scale.setScalar(R); g.add(shell);
   const circ = (f, op) => { const pts = []; for (let i = 0; i <= 96; i++) pts.push(f(i / 96 * TAU).multiplyScalar(R)); return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: col(c), transparent: true, opacity: op })); };
   g.add(circ(a => new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), .7));
