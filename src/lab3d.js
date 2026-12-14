@@ -1081,9 +1081,9 @@ class Intro extends View {
   }
 }
 
-/* ================================================================== NETWORK: the real-life problem (cell towers + interference links) in 3D
- * Each tower is one qubit. Its colour is its frequency band (0 = band A, 1 = band B, null = undecided / superposition).
- * A link between two towers is interference: it turns green when the two towers are on different bands (the link is "cut").
+/* ================================================================== NETWORK: the real-life problem (a factory digital twin: IoT gateways + interference links) in 3D
+ * Each gateway is one qubit. Its colour is its radio channel (0 = channel A, 1 = channel B, null = undecided / superposition).
+ * A link between two gateways is interference: it turns green when the two gateways are on different channels (the link is "cut").
  */
 const BAND = [C.psi, C.ent];
 class Net extends View {
@@ -1099,10 +1099,16 @@ class Net extends View {
     const plate = new THREE.Mesh(new THREE.BoxGeometry(w, .2, d), new THREE.MeshStandardMaterial({ color: '#0f0c26', roughness: .7, metalness: .3, emissive: col('#090720') }));
     plate.position.set(cx, -.12, cz); this.root.add(plate);
     const gr = floorGrid(w - .2, d - .2, '#2e2862', .4); gr.position.set(cx, -.01, cz); this.root.add(gr);
-    // a few low "city blocks" for context
-    const R = (() => { let a = 11; return () => { a = (a * 9301 + 49297) % 233280; return a / 233280; }; })();
-    const bm = new THREE.MeshStandardMaterial({ color: '#191440', roughness: .8, emissive: col('#0d0a2a') });
-    for (let i = 0; i < 26; i++) { const bx = cx + (R() - .5) * (w - .8), bz = cz + (R() - .5) * (d - .8); if (G.nodes.some(n => Math.hypot(n.pos[0] - bx, n.pos[1] - bz) < .9)) continue; const h = .15 + R() * .5; const b = new THREE.Mesh(G3('blk', () => new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0)), bm); b.scale.set(.3 + R() * .3, h, .3 + R() * .3); b.position.set(bx, 0, bz); this.root.add(b); }
+    // factory floor context: a conveyor line through the machine cells, safety lanes, and a machine housing under every gateway
+    const conv = new THREE.MeshStandardMaterial({ color: '#2a2450', roughness: .5, metalness: .6, emissive: col('#120e30') });
+    const ord = G.nodes.map((n, i) => i).sort((a, b) => G.nodes[a].pos[0] - G.nodes[b].pos[0]);
+    for (let k = 0; k + 1 < ord.length; k++) {
+      const a = P(G.nodes[ord[k]].pos), b = P(G.nodes[ord[k + 1]].pos), L = a.distanceTo(b);
+      const belt = new THREE.Mesh(G3('belt', () => new THREE.BoxGeometry(1, .08, .22)), conv); belt.scale.x = L; belt.position.copy(a).add(b).multiplyScalar(.5).setY(.04); belt.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x); this.root.add(belt);
+    }
+    [-1, 1].forEach(sd => { const lane = new THREE.Mesh(new THREE.PlaneGeometry(w - .6, .06), basic('#ffc94d', .35)); lane.rotation.x = -Math.PI / 2; lane.position.set(cx, .005, cz + sd * (d / 2 - .35)); this.root.add(lane); });
+    const hm = new THREE.MeshStandardMaterial({ color: '#3a3470', roughness: .45, metalness: .55, emissive: col('#15103a') });
+    G.nodes.forEach(n => { const m = new THREE.Mesh(G3('mach', () => new THREE.BoxGeometry(.9, .5, .7).translate(0, .25, 0)), hm); m.position.copy(P(n.pos)); this.root.add(m); });
     G.edges.forEach(([a, b, wgt]) => {
       const pa = P(G.nodes[a].pos).setY(1.55), pb = P(G.nodes[b].pos).setY(1.55), mid = pa.clone().add(pb).multiplyScalar(.5); mid.y += .35 + pa.distanceTo(pb) * .12;
       const curve = new THREE.QuadraticBezierCurve3(pa, mid, pb);
@@ -1115,14 +1121,14 @@ class Net extends View {
       const g = new THREE.Group(); g.position.copy(P(n.pos)); this.root.add(g);
       const mastM = new THREE.MeshStandardMaterial({ color: '#cfc9ff', metalness: .8, roughness: .3 });
       const mast = new THREE.Mesh(G3('mast', () => new THREE.CylinderGeometry(.04, .1, 1.4, 8).translate(0, .7, 0)), mastM); g.add(mast);
-      const base = new THREE.Mesh(G3('mbase', () => new THREE.CylinderGeometry(.32, .36, .12, 24)), new THREE.MeshStandardMaterial({ color: '#2c2558', metalness: .8, roughness: .3 })); base.position.y = .06; g.add(base);
+      const base = new THREE.Mesh(G3('mbase', () => new THREE.CylinderGeometry(.32, .36, .12, 24)), new THREE.MeshStandardMaterial({ color: '#2c2558', metalness: .8, roughness: .3 })); base.position.y = .56; g.add(base);
       const headM = new THREE.MeshStandardMaterial({ color: '#222', emissive: col('#ffffff'), emissiveIntensity: .9, roughness: .3 });
       const head = new THREE.Mesh(G3('mhead', () => new THREE.SphereGeometry(.2, 20, 14)), headM); head.position.y = 1.55; g.add(head);
       const rings = [0, 1].map(k => { const r = new THREE.Mesh(G3('wave', () => new THREE.TorusGeometry(.4, .018, 6, 40)), basic('#ffffff', .6, true)); r.rotation.x = -Math.PI / 2; r.position.y = 1.55; g.add(r); return r; });
       const h = glow('#ffffff', 1.4, .5); h.position.y = 1.55; g.add(h);
       const nm = label(n.name, { color: C.ink, h: .3, size: 40, weight: 700 }); nm.position.y = 2.15; g.add(nm);
       const q = label('q' + i, { color: C.mut, h: .24, size: 36 }); q.position.y = 2.48; g.add(q);
-      const bl = label(' ', { color: C.ink, h: .24, size: 36, weight: 700 }); bl.position.set(0, .08, .62); g.add(bl);
+      const bl = label(' ', { color: C.ink, h: .24, size: 36, weight: 700 }); bl.position.set(0, .3, .7); g.add(bl);
       const hit = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 2.2, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.1; g.add(hit);
       hit.userData.onPick = () => this.onTower && this.onTower(i); this.picks.push(hit);
       this.tw.push({ g, headM, h, rings, bl, cur: col('#ffffff'), want: col('#ffffff'), band: null });
@@ -1135,7 +1141,7 @@ class Net extends View {
     this.onTower = o.onTower || null;
     this.tw.forEach((t, i) => {
       const b = bands ? bands[i] : null; t.band = b; t.want = col(b == null ? '#ffffff' : BAND[b]);
-      setLabel(t.bl, b == null ? 'band ?' : b ? 'band B' : 'band A', { color: b == null ? C.mut : BAND[b], h: .24, size: 36, weight: 700 });
+      setLabel(t.bl, b == null ? 'channel ?' : b ? 'channel B' : 'channel A', { color: b == null ? C.mut : BAND[b], h: .24, size: 36, weight: 700 });
     });
     this.ln.forEach(l => { const bA = bands ? bands[l.a] : null, bB = bands ? bands[l.b] : null; l.state = bA == null || bB == null ? 'u' : bA !== bB ? 'cut' : 'bad'; });
   }
